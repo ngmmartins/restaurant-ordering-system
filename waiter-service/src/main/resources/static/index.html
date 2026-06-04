@@ -1,0 +1,113 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>🛎️ Waiter Display</title>
+<style>
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body { font-family: 'Segoe UI', sans-serif; background: #0d1117; color: #e6edf3; min-height: 100vh; }
+  header { background: #161b22; padding: 16px 24px; border-bottom: 2px solid #2980b9; display: flex; align-items: center; gap: 12px; }
+  header h1 { font-size: 1.4rem; color: #2980b9; }
+  #last-update { margin-left: auto; font-size: .8rem; color: #666; }
+  main { padding: 24px; max-width: 800px; margin: 0 auto; }
+  table { width: 100%; border-collapse: collapse; margin-top: 16px; }
+  th { text-align: left; padding: 10px 14px; background: #161b22; color: #aaa; font-size: .8rem; text-transform: uppercase; letter-spacing: 1px; border-bottom: 2px solid #21262d; }
+  td { padding: 12px 14px; border-bottom: 1px solid #21262d; vertical-align: middle; }
+  tr:hover td { background: #161b22; }
+  .dish-name { font-weight: 600; }
+  .order-ref  { font-size: .8rem; color: #aaa; margin-top: 2px; }
+  .badge { display: inline-block; padding: 3px 10px; border-radius: 12px; font-size: .75rem; font-weight: 700; }
+  .PENDING   { background: #2980b9; color: #fff; }
+  .DELIVERED { background: #27ae60; color: #fff; }
+  .btn { padding: 6px 14px; border: none; border-radius: 6px; font-size: .8rem; cursor: pointer; font-weight: 600; }
+  .btn-serve { background: #2980b9; color: #fff; }
+  .btn-serve:hover { background: #2471a3; }
+  .btn-serve:disabled { background: #333; color: #666; cursor: default; }
+  #empty { color: #666; text-align: center; padding: 60px; }
+</style>
+</head>
+<body>
+<header>
+  <h1>🛎️ Waiter Display</h1>
+  <span id="last-update"></span>
+</header>
+<main>
+  <div id="empty" style="display:none">No pending deliveries — all clear! ✅</div>
+  <table id="delivery-table">
+    <thead>
+      <tr>
+        <th>Dish</th>
+        <th>Table</th>
+        <th>Status</th>
+        <th>Action</th>
+      </tr>
+    </thead>
+    <tbody id="delivery-body"></tbody>
+  </table>
+</main>
+
+<script>
+const RESTAURANT_ID = 1;
+
+async function loadDeliveries() {
+  try {
+    const res = await fetch(`/restaurant/${RESTAURANT_ID}/delivery/pending`);
+    const deliveries = await res.json();
+    render(deliveries);
+    document.getElementById('last-update').textContent = 'Updated: ' + new Date().toLocaleTimeString();
+  } catch(e) { console.error(e); }
+}
+
+function render(deliveries) {
+  const tbody = document.getElementById('delivery-body');
+  const empty = document.getElementById('empty');
+  const table = document.getElementById('delivery-table');
+  tbody.innerHTML = '';
+  if (deliveries.length === 0) {
+    empty.style.display = 'block';
+    table.style.display = 'none';
+    return;
+  }
+  empty.style.display = 'none';
+  table.style.display = 'table';
+  deliveries.forEach(d => {
+    const tr = document.createElement('tr');
+    tr.innerHTML = `
+      <td>
+        <div class="dish-name">${d.menuItemName}</div>
+        <div class="order-ref">Order #${d.orderId}</div>
+      </td>
+      <td>Table ${d.tableNumber}</td>
+      <td><span class="badge ${d.status}">${d.status}</span></td>
+      <td>
+        <button class="btn btn-serve" id="serve-btn-${d.id}"
+          ${d.status === 'DELIVERED' ? 'disabled' : ''}
+          onclick="serve(${d.id})">
+          ${d.status === 'DELIVERED' ? '✓ Served' : 'Mark Served'}
+        </button>
+      </td>`;
+    tbody.appendChild(tr);
+  });
+}
+
+async function serve(deliveryId) {
+  const btn = document.getElementById(`serve-btn-${deliveryId}`);
+  btn.disabled = true;
+  btn.textContent = '...';
+  try {
+    await fetch(`/restaurant/${RESTAURANT_ID}/delivery/${deliveryId}/serve`, { method: 'PUT' });
+    await loadDeliveries();
+  } catch(e) {
+    btn.disabled = false;
+    btn.textContent = 'Mark Served';
+    alert('Error — try again');
+  }
+}
+
+loadDeliveries();
+setInterval(loadDeliveries, 5000);
+</script>
+</body>
+</html>
+

@@ -1,0 +1,105 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>👨‍🍳 Kitchen Display</title>
+<style>
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body { font-family: 'Segoe UI', sans-serif; background: #0d1117; color: #e6edf3; min-height: 100vh; }
+  header { background: #161b22; padding: 16px 24px; border-bottom: 2px solid #e67e22; display: flex; align-items: center; gap: 12px; }
+  header h1 { font-size: 1.4rem; color: #e67e22; }
+  #last-update { margin-left: auto; font-size: .8rem; color: #666; }
+  main { padding: 24px; max-width: 1100px; margin: 0 auto; }
+  .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(300px, 1fr)); gap: 16px; margin-top: 16px; }
+  .ticket { background: #161b22; border-radius: 10px; padding: 16px; border-left: 4px solid #e67e22; }
+  .ticket.DONE { border-left-color: #27ae60; opacity: .5; }
+  .ticket-header { display: flex; justify-content: space-between; margin-bottom: 12px; }
+  .ticket-header h2 { font-size: 1.1rem; color: #e67e22; }
+  .ticket-header span { font-size: .8rem; color: #666; }
+  .item-row { display: flex; align-items: center; justify-content: space-between; padding: 8px 0; border-bottom: 1px solid #21262d; }
+  .item-row:last-child { border: none; }
+  .item-name { font-size: .95rem; }
+  .item-qty  { font-size: .8rem; color: #888; margin-top: 2px; }
+  .status-QUEUED    { color: #888; }
+  .status-PREPARING { color: #f5a623; }
+  .status-DONE      { color: #27ae60; text-decoration: line-through; }
+  .btn { padding: 6px 14px; border: none; border-radius: 6px; font-size: .8rem; cursor: pointer; font-weight: 600; }
+  .btn-ready { background: #27ae60; color: #fff; }
+  .btn-ready:hover { background: #219653; }
+  .btn-ready:disabled { background: #333; color: #666; cursor: default; }
+  #empty { color: #666; text-align: center; padding: 60px; }
+</style>
+</head>
+<body>
+<header>
+  <h1>👨‍🍳 Kitchen Display</h1>
+  <span id="last-update"></span>
+</header>
+<main>
+  <div id="empty" style="display:none">No open tickets — kitchen is clear! 🎉</div>
+  <div class="grid" id="tickets-grid"></div>
+</main>
+
+<script>
+const RESTAURANT_ID = 1;
+
+async function loadTickets() {
+  try {
+    const res = await fetch(`/restaurant/${RESTAURANT_ID}/ticket`);
+    const tickets = await res.json();
+    render(tickets);
+    document.getElementById('last-update').textContent = 'Updated: ' + new Date().toLocaleTimeString();
+  } catch(e) { console.error(e); }
+}
+
+function render(tickets) {
+  const grid = document.getElementById('tickets-grid');
+  const empty = document.getElementById('empty');
+  grid.innerHTML = '';
+  if (tickets.length === 0) { empty.style.display = 'block'; return; }
+  empty.style.display = 'none';
+  tickets.forEach(t => {
+    const card = document.createElement('div');
+    card.className = `ticket ${t.status}`;
+    const time = new Date(t.createdAt).toLocaleTimeString();
+    card.innerHTML = `
+      <div class="ticket-header">
+        <h2>Table ${t.tableNumber}</h2>
+        <span>Order #${t.orderId} · ${time}</span>
+      </div>
+      ${t.items.map(item => `
+        <div class="item-row" id="item-${item.id}">
+          <div>
+            <div class="item-name status-${item.status}">${item.menuItemName}</div>
+            <div class="item-qty">qty: ${item.quantity}</div>
+          </div>
+          <button class="btn btn-ready"
+            ${item.status === 'DONE' ? 'disabled' : ''}
+            onclick="markReady(${t.id}, ${item.id}, this)">
+            ${item.status === 'DONE' ? '✓ Done' : 'Mark Ready'}
+          </button>
+        </div>`).join('')}`;
+    grid.appendChild(card);
+  });
+}
+
+async function markReady(ticketId, itemId, btn) {
+  btn.disabled = true;
+  btn.textContent = '...';
+  try {
+    await fetch(`/restaurant/${RESTAURANT_ID}/ticket/${ticketId}/item/${itemId}/ready`, { method: 'PUT' });
+    await loadTickets();
+  } catch(e) {
+    btn.disabled = false;
+    btn.textContent = 'Mark Ready';
+    alert('Error — try again');
+  }
+}
+
+loadTickets();
+setInterval(loadTickets, 5000);
+</script>
+</body>
+</html>
+

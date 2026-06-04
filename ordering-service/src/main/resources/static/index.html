@@ -1,0 +1,210 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>🍽️ Table Terminal</title>
+<style>
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body { font-family: 'Segoe UI', sans-serif; background: #1a1a2e; color: #eee; min-height: 100vh; }
+  header { background: #16213e; padding: 16px 24px; display: flex; align-items: center; gap: 12px; }
+  header h1 { font-size: 1.4rem; color: #f5a623; }
+  #table-setup { display: flex; flex-direction: column; align-items: center; justify-content: center; height: 80vh; gap: 16px; }
+  #table-setup input { padding: 12px 20px; font-size: 1.2rem; border-radius: 8px; border: none; text-align: center; width: 200px; }
+  .btn { padding: 12px 28px; border: none; border-radius: 8px; font-size: 1rem; cursor: pointer; font-weight: 600; transition: opacity .2s; }
+  .btn:hover { opacity: .85; }
+  .btn-primary { background: #f5a623; color: #1a1a2e; }
+  .btn-success { background: #27ae60; color: #fff; }
+  .btn-danger  { background: #e74c3c; color: #fff; }
+  #app { display: none; padding: 24px; max-width: 900px; margin: 0 auto; }
+  .section-title { font-size: 1.1rem; color: #f5a623; margin: 20px 0 12px; font-weight: 700; letter-spacing: 1px; text-transform: uppercase; }
+  .menu-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(240px, 1fr)); gap: 14px; }
+  .card { background: #16213e; border-radius: 10px; padding: 16px; }
+  .card h3 { font-size: 1rem; margin-bottom: 4px; }
+  .card p  { font-size: .82rem; color: #aaa; margin-bottom: 8px; }
+  .card .price { color: #f5a623; font-weight: 700; margin-bottom: 10px; }
+  .qty-row { display: flex; align-items: center; gap: 8px; }
+  .qty-row button { width: 30px; height: 30px; border-radius: 6px; border: none; font-size: 1.1rem; cursor: pointer; background: #0f3460; color: #eee; }
+  .qty-val { min-width: 24px; text-align: center; font-weight: 700; }
+  .add-btn { margin-left: auto; }
+  #cart { background: #16213e; border-radius: 10px; padding: 16px; margin-top: 16px; }
+  #cart-items li { display: flex; justify-content: space-between; padding: 6px 0; border-bottom: 1px solid #0f3460; font-size: .9rem; }
+  #cart-items li:last-child { border: none; }
+  #order-btn { margin-top: 14px; width: 100%; }
+  /* Status badge */
+  .status { display: inline-block; padding: 3px 10px; border-radius: 12px; font-size: .75rem; font-weight: 700; }
+  .RECEIVED  { background: #2c3e50; }
+  .PREPARING { background: #e67e22; color: #fff; }
+  .READY     { background: #2980b9; color: #fff; }
+  .SERVED    { background: #27ae60; color: #fff; }
+  #order-status { background: #16213e; border-radius: 10px; padding: 16px; margin-top: 16px; display: none; }
+  #order-items-list li { display: flex; justify-content: space-between; align-items: center; padding: 8px 0; border-bottom: 1px solid #0f3460; }
+</style>
+</head>
+<body>
+
+<!-- Step 1: enter table number -->
+<div id="table-setup">
+  <h1>🍽️ Welcome!</h1>
+  <p style="color:#aaa">Enter your table number to start</p>
+  <input type="number" id="table-input" placeholder="Table #" min="1" max="99">
+  <button class="btn btn-primary" onclick="startSession()">Start Ordering</button>
+</div>
+
+<!-- Step 2: main app -->
+<div id="app">
+  <header style="position:static;border-radius:10px;margin-bottom:16px;">
+    <h1>🍽️ Restaurant</h1>
+    <span id="table-label" style="color:#aaa;margin-left:auto"></span>
+  </header>
+
+  <div class="section-title">Menu</div>
+  <div class="menu-grid" id="menu-grid"></div>
+
+  <div class="section-title">Your Cart</div>
+  <div id="cart">
+    <ul id="cart-items" style="list-style:none;padding:0;margin-bottom:8px;"></ul>
+    <p id="cart-empty" style="color:#aaa;font-size:.9rem">No items yet — add from the menu above.</p>
+    <button id="order-btn" class="btn btn-success" onclick="placeOrder()" style="display:none">Place Order</button>
+  </div>
+
+  <div id="order-status">
+    <div class="section-title" style="margin-top:0">Order Status</div>
+    <ul id="order-items-list" style="list-style:none;padding:0;"></ul>
+    <p id="order-overall" style="margin-top:10px;font-weight:700;"></p>
+  </div>
+</div>
+
+<script>
+const MENU_URL   = 'http://localhost:8081';
+const ORDER_URL  = '';   // same origin
+const RESTAURANT_ID = 1;
+
+let tableNumber = null;
+let cart = {};    // menuItemId → { name, qty, price }
+let currentOrderId = null;
+let pollInterval = null;
+
+async function startSession() {
+  const v = parseInt(document.getElementById('table-input').value);
+  if (!v || v < 1) return alert('Please enter a valid table number');
+  tableNumber = v;
+  document.getElementById('table-setup').style.display = 'none';
+  document.getElementById('app').style.display = 'block';
+  document.getElementById('table-label').textContent = `Table ${tableNumber}`;
+  await loadMenu();
+}
+
+async function loadMenu() {
+  const res = await fetch(`${MENU_URL}/restaurant/${RESTAURANT_ID}/menu`);
+  const items = await res.json();
+  const grid = document.getElementById('menu-grid');
+  grid.innerHTML = '';
+  const categories = ['STARTER', 'MAIN', 'DESSERT'];
+  categories.forEach(cat => {
+    const catItems = items.filter(i => i.category === cat);
+    if (catItems.length === 0) return;
+    const label = document.createElement('div');
+    label.style.cssText = 'grid-column:1/-1;color:#aaa;font-size:.8rem;font-weight:700;letter-spacing:1px;text-transform:uppercase;margin-bottom:-4px';
+    label.textContent = cat;
+    grid.appendChild(label);
+    catItems.forEach(item => {
+      const card = document.createElement('div');
+      card.className = 'card';
+      card.innerHTML = `
+        <h3>${item.name}</h3>
+        <p>${item.description}</p>
+        <div class="price">€${parseFloat(item.price).toFixed(2)}</div>
+        <div class="qty-row">
+          <button onclick="changeQty(${item.id},-1)">−</button>
+          <span class="qty-val" id="qty-${item.id}">0</span>
+          <button onclick="changeQty(${item.id},1)">+</button>
+          <button class="btn btn-primary add-btn" onclick="addToCart(${item.id},'${item.name}',${item.price})">Add</button>
+        </div>`;
+      grid.appendChild(card);
+      cart[item.id] = cart[item.id] || { name: item.name, qty: 0, price: item.price };
+    });
+  });
+}
+
+function changeQty(id, delta) {
+  cart[id] = cart[id] || { qty: 0 };
+  cart[id].qty = Math.max(0, (cart[id].qty || 0) + delta);
+  document.getElementById(`qty-${id}`).textContent = cart[id].qty;
+}
+
+function addToCart(id, name, price) {
+  if (!cart[id]) cart[id] = { name, price, qty: 0 };
+  cart[id].qty = (cart[id].qty || 0) + 1;
+  document.getElementById(`qty-${id}`).textContent = cart[id].qty;
+  renderCart();
+}
+
+function renderCart() {
+  const ul = document.getElementById('cart-items');
+  const btn = document.getElementById('order-btn');
+  const empty = document.getElementById('cart-empty');
+  ul.innerHTML = '';
+  let hasItems = false;
+  Object.entries(cart).forEach(([id, item]) => {
+    if (item.qty > 0) {
+      hasItems = true;
+      const li = document.createElement('li');
+      li.innerHTML = `<span>${item.name} × ${item.qty}</span><span>€${(item.price * item.qty).toFixed(2)}</span>`;
+      ul.appendChild(li);
+    }
+  });
+  btn.style.display = hasItems ? 'block' : 'none';
+  empty.style.display = hasItems ? 'none' : 'block';
+}
+
+async function placeOrder() {
+  const items = Object.entries(cart)
+    .filter(([, v]) => v.qty > 0)
+    .map(([id, v]) => ({ menuItemId: parseInt(id), quantity: v.qty }));
+
+  if (items.length === 0) return alert('Add items first!');
+
+  const res = await fetch(`/restaurant/${RESTAURANT_ID}/table/${tableNumber}/order`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ items })
+  });
+  const order = await res.json();
+  currentOrderId = order.id;
+
+  // Reset cart
+  Object.keys(cart).forEach(id => { cart[id].qty = 0; if (document.getElementById(`qty-${id}`)) document.getElementById(`qty-${id}`).textContent = '0'; });
+  renderCart();
+
+  document.getElementById('order-status').style.display = 'block';
+  startPolling();
+}
+
+function startPolling() {
+  if (pollInterval) clearInterval(pollInterval);
+  pollInterval = setInterval(pollOrder, 3000);
+  pollOrder();
+}
+
+async function pollOrder() {
+  if (!currentOrderId) return;
+  const res = await fetch(`/restaurant/${RESTAURANT_ID}/order/${currentOrderId}`);
+  const order = await res.json();
+  const ul = document.getElementById('order-items-list');
+  ul.innerHTML = '';
+  order.items.forEach(item => {
+    const li = document.createElement('li');
+    li.innerHTML = `<span>${item.menuItemName} × ${item.quantity}</span><span class="status ${item.status}">${item.status}</span>`;
+    ul.appendChild(li);
+  });
+  document.getElementById('order-overall').textContent = `Order status: ${order.status}`;
+  if (order.status === 'SERVED') {
+    clearInterval(pollInterval);
+    document.getElementById('order-overall').textContent = '✅ All dishes served! Enjoy your meal!';
+  }
+}
+</script>
+</body>
+</html>
+
